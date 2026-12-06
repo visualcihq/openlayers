@@ -1,0 +1,44 @@
+# Runs the rendering tests and sends their screenshots (each case's
+# actual.png) to VisualCI, which compares them with the approved versions and
+# shows what changed for review. This demo sends the declutter and text cases
+# (DEMO_SET) to keep it small; leave the filter out to send them all.
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rendering:
+    runs-on: ubuntu-latest
+    env:
+      DEMO_SET: 'declutter|text'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm ci
+      # VisualCI judges the screenshots, so a case that differs from its
+      # expected.png doesn't stop them being sent
+      - run: npm run test-rendering || echo "Some rendering cases differ from expected.png"
+      - name: Collect the screenshots
+        run: |
+          mkdir visualci-out
+          for f in test/rendering/cases/*/actual.png; do
+            c=$(basename "$(dirname "$f")")
+            [[ "$c" =~ $DEMO_SET ]] && cp "$f" "visualci-out/$c.png"
+          done
+          ls visualci-out | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.32
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
